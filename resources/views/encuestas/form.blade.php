@@ -22,16 +22,16 @@
 <label class="form-label fw-semibold" for="descripcion">Descripción *</label><textarea id="descripcion" name="descripcion" class="form-control mb-3" maxlength="5000" required rows="3" placeholder="Contá brevemente el objetivo de la encuesta">{{ old('descripcion', $encuesta->descripcion) }}</textarea>
 <label class="form-label fw-semibold" for="creador">Creado por</label><input id="creador" class="form-control" readonly value="{{ auth()->user()->name }}">
 </section>
-<section data-step="1" hidden><h5 class="mb-3">Preguntas de la encuesta</h5><div id="preguntas"></div><button type="button" id="agregar" class="btn btn-outline-primary mt-2"><i class="bi bi-plus-lg"></i> Agregar pregunta</button></section>
-<section data-step="2" hidden><h5>Confirmar encuesta</h5><p class="text-secondary">Revisá la información y las preguntas antes de guardar.</p><div class="border rounded p-3 mb-3"><h5 id="resumen-nombre"></h5><p id="resumen-descripcion" class="mb-0" style="white-space:pre-wrap"></p></div><div id="resumen-preguntas"></div><p class="text-secondary">Se guardará como borrador. No se enviarán mensajes de WhatsApp.</p></section>
-</div>
-<hr>
-<div class="d-flex justify-content-between">
-<div><a class="btn btn-outline-danger" id="cancelar" href="{{ route('encuestas.index') }}">Cancelar</a><button type="button" id="anterior" class="btn btn-outline-secondary" hidden>← Anterior</button></div>
-<div><button type="button" id="siguiente" class="btn btn-primary">Siguiente →</button><button type="submit" id="guardar" class="btn btn-primary" hidden>Guardar encuesta</button></div>
-</div>
+<section data-step="1" hidden>
+<div class="d-flex justify-content-between align-items-center mb-3"><h6 class="mb-0">Preguntas de la encuesta</h6><button type="button" id="agregar" class="btn btn-primary"><i class="bi bi-plus-lg"></i> Agregar pregunta</button></div>
+<div id="preguntas"></div><div id="empty" class="border rounded text-center p-5 text-secondary">Todavía no hay preguntas. Agregá la primera para continuar.</div>
+<div id="payload"></div></section>
+<section data-step="2" hidden><h6 class="mb-3">Confirmá la encuesta</h6><div class="bg-light rounded p-3 mb-3"><small class="text-secondary">TÍTULO</small><div class="fw-bold" id="resumen-nombre"></div><small class="text-secondary">DESCRIPCIÓN</small><p id="resumen-descripcion" class="mb-0" style="white-space:pre-wrap"></p></div><h6 id="cantidad"></h6><div id="resumen-preguntas"></div>
+<div class="border rounded p-3 mt-3"><h6>Estado de la encuesta</h6><label class="d-block p-2"><input type="radio" checked name="estado_visual" value="inactiva"> <strong>Inactiva</strong><small class="d-block text-secondary ms-4">La encuesta se guarda pero no se envía a pacientes</small></label><label class="d-block p-2 text-secondary"><input type="radio" disabled name="estado_visual"> <strong>Activa</strong><small class="d-block ms-4">Disponible cuando se integre el envío automático.</small></label></div></section>
+</div><hr><div class="d-flex justify-content-between"><div class="d-flex gap-2"><button type="button" id="anterior" class="btn btn-light border" hidden>← Anterior</button><a class="btn btn-outline-danger" href="{{ route('encuestas.index') }}">Cancelar</a></div><div><button type="button" id="siguiente" class="btn btn-primary">Siguiente →</button><button type="submit" id="guardar" class="btn btn-primary" hidden>Guardar encuesta</button></div></div>
 </form>
 </div>
+<div class="modal fade" id="pregunta-modal" tabindex="-1" aria-labelledby="modal-titulo"><div class="modal-dialog modal-dialog-centered modal-lg" style="max-width:640px"><div class="modal-content rounded-3"><div class="modal-header"><div><h6 id="modal-titulo">Agregar pregunta</h6><small class="text-secondary">Definí la pregunta y sus opciones de respuesta.</small></div><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button></div><div class="modal-body p-4"><div id="modal-error" class="alert alert-danger" hidden></div><label for="q-text" class="form-label fw-semibold">Texto de la pregunta *</label><textarea id="q-text" class="form-control mb-3" rows="3" maxlength="500"></textarea><label for="q-type" class="form-label fw-semibold">Tipo de pregunta *</label><select id="q-type" class="form-select mb-3"><option value="unica">Opción múltiple – una respuesta</option><option value="multiple">Opción múltiple – varias respuestas</option><option value="escala">Escala 1 a 5</option><option value="si_no">Sí / No</option><option value="texto">Texto libre</option></select><div id="q-options-box" class="bg-light border rounded p-3"><div class="d-flex justify-content-between mb-3"><strong>Opciones de respuesta</strong><button type="button" class="btn btn-link p-0" id="q-add">+ Agregar opción</button></div><div id="q-options"></div></div><p id="q-hint" class="text-secondary mt-2"></p><label class="form-check mt-3"><input id="q-required" type="checkbox" class="form-check-input"> Pregunta obligatoria</label></div><div class="modal-footer"><button type="button" class="btn btn-light border" data-bs-dismiss="modal">Cancelar</button><button type="button" id="q-save" class="btn btn-primary">Guardar pregunta</button></div></div></div></div>
 @php
 $iniciales = old('preguntas', $encuesta->exists ? $encuesta->preguntas->map(fn($p) => ['texto'=>$p->texto,'tipo'=>$p->tipo,'obligatoria'=>$p->obligatoria,'opciones'=>implode("\n", $p->opciones ?? [])])->all() : []);
 @endphp
@@ -39,70 +39,40 @@ $iniciales = old('preguntas', $encuesta->exists ? $encuesta->preguntas->map(fn($
 @push('scripts')
 <script>
 (() => {
-const cont = document.getElementById('preguntas');
-let next = 0;
-function add(p = {}) {
-    if (cont.children.length >= 50) return;
-    const i = next++;
-    const el = document.createElement('div');
-    el.className = 'border rounded-3 p-3 mb-3';
-    el.innerHTML = '<div class="d-flex justify-content-between"><label class="form-label" for="texto'+i+'">Pregunta</label><button type="button" class="btn btn-sm btn-outline-danger quitar">Quitar</button></div><input id="texto'+i+'" class="form-control mb-2 texto" required maxlength="500" name="preguntas['+i+'][texto]"><label class="form-label">Tipo<select class="form-select tipo" name="preguntas['+i+'][tipo]"><option value="unica">Selección única</option><option value="multiple">Selección múltiple</option><option value="escala">Escala de 1 a 5</option><option value="si_no">Sí / No</option><option value="texto">Texto libre</option></select></label><div class="opciones"><label class="form-label">Opciones (una por línea)</label><textarea class="form-control" maxlength="4000" name="preguntas['+i+'][opciones]" rows="3"></textarea></div><label class="form-check mt-2"><input type="checkbox" class="form-check-input obligatoria" name="preguntas['+i+'][obligatoria]" value="1"> Obligatoria</label>';
-    el.querySelector('.texto').value = p.texto || '';
-    const tipo = el.querySelector('.tipo');
-    tipo.value = p.tipo || 'unica';
-    el.querySelector('textarea').value = p.opciones || '';
-    el.querySelector('.obligatoria').checked = p.obligatoria === undefined || !!Number(p.obligatoria);
-    const sync = () => {const visible = ['unica','multiple'].includes(tipo.value); el.querySelector('.opciones').hidden = !visible; el.querySelector('textarea').required = visible;};
-    tipo.addEventListener('change', sync); sync();
-    el.querySelector('.quitar').addEventListener('click', () => {if(cont.children.length > 1) el.remove();});
-    cont.append(el);
-}
-const initial = Object.values(@json($iniciales));
-const form = document.getElementById('encuesta-form');
-const steps = [...form.querySelectorAll('[data-step]')];
-const markers = [...document.querySelectorAll('[data-marker]')];
-const prev = document.getElementById('anterior'), nextButton = document.getElementById('siguiente'), save = document.getElementById('guardar'), cancel = document.getElementById('cancelar');
-let step = 0;
-function show(n) {
-    step = n;
-    steps.forEach((el,i) => el.hidden = i !== n);
-    markers.forEach((el,i) => {el.querySelector('.step-circle').classList.toggle('active',i <= n); el.classList.toggle('text-primary',i === n); if(i === n) el.setAttribute('aria-current','step'); else el.removeAttribute('aria-current');});
-    prev.hidden = n === 0; cancel.hidden = n !== 0; nextButton.hidden = n === 2; save.hidden = n !== 2;
-}
-function valid(n) {
-    for (const input of steps[n].querySelectorAll('input,textarea,select')) {
-        if (!input.checkValidity()) {show(n); input.reportValidity(); return false;}
-    }
-    if(n === 1) {
-        for(const el of cont.children) {
-            const tipo = el.querySelector('.tipo').value;
-            if(['unica','multiple'].includes(tipo)) {
-                const options = [...new Set(el.querySelector('textarea').value.split(/\r?\n/).map(v=>v.trim()).filter(Boolean))];
-                if(options.length < 2 || options.length > 20) {show(n); alert('Ingresá entre 2 y 20 opciones distintas por pregunta.'); el.querySelector('textarea').focus(); return false;}
-            }
-        }
-    }
-    return true;
-}
-function resumen() {
-    document.getElementById('resumen-nombre').textContent = document.getElementById('nombre').value;
-    document.getElementById('resumen-descripcion').textContent = document.getElementById('descripcion').value;
-    const target = document.getElementById('resumen-preguntas'); target.replaceChildren();
-    [...cont.children].forEach((el,i) => {
-        const box = document.createElement('div'); box.className = 'border rounded p-3 mb-2';
-        const title = document.createElement('strong'); title.textContent = (i+1)+'. '+el.querySelector('.texto').value+(el.querySelector('.obligatoria').checked?' *':''); box.append(title);
-        const tipo = el.querySelector('.tipo'); const detail = document.createElement('div'); detail.className='small text-secondary'; detail.textContent=tipo.selectedOptions[0].textContent; box.append(detail);
-        const opts = ['unica','multiple'].includes(tipo.value)?el.querySelector('textarea').value.split(/\r?\n/).map(v=>v.trim()).filter(Boolean):tipo.value==='escala'?['1','2','3','4','5']:tipo.value==='si_no'?['Sí','No']:[];
-        opts.forEach(v=>{const line=document.createElement('div'); line.textContent='• '+v; box.append(line);}); target.append(box);
-    });
-}
-nextButton.addEventListener('click',()=>{if(valid(step)){if(step===1) resumen();show(step+1);}});
-prev.addEventListener('click',()=>show(step-1));
-form.noValidate=true;
-form.addEventListener('submit',e=>{if(step!==2){e.preventDefault();nextButton.click();return;}if(!valid(0)||!valid(1))e.preventDefault();});
-show(0);
-initial.length ? initial.forEach(add) : add();
-document.getElementById('agregar').addEventListener('click', () => add());
+const $ = id => document.getElementById(id);
+const labels={unica:'Opción múltiple · una respuesta',multiple:'Opción múltiple',escala:'Escala 1 a 5',si_no:'Sí / No',texto:'Texto libre'};
+const fixed={escala:'1- Muy mala · 2- Mala · 3- Regular · 4- Buena · 5- Excelente',si_no:'1- Sí · 2- No',texto:'El paciente escribirá su respuesta libremente'};
+let questions=Object.values(@json($iniciales)).map(p=>({...p,obligatoria:!!Number(p.obligatoria),opciones:(p.opciones||'').split(/\r?\n/).filter(Boolean)}));
+let editing=-1,step=0,drag=-1;
+const modal=new bootstrap.Modal($('pregunta-modal'));
+function node(tag,cls,text){const e=document.createElement(tag);e.className=cls;if(text!==undefined)e.textContent=text;return e;}
+function button(icon,title,fn,cls='btn btn-sm btn-light border'){const b=node('button',cls);b.type='button';b.title=title;b.setAttribute('aria-label',title);b.append(node('i','bi '+icon));b.addEventListener('click',fn);return b;}
+function desc(p){return fixed[p.tipo]||p.opciones.join(' · ');}
+function render(){
+const list=$('preguntas');list.replaceChildren();$('empty').hidden=questions.length>0;
+questions.forEach((p,i)=>{
+const row=node('div','border rounded-3 p-3 mb-2 d-flex gap-3 align-items-start');row.draggable=true;
+row.addEventListener('dragstart',e=>{drag=i;e.dataTransfer.setData('text/plain',String(i));row.classList.add('border-primary');});
+row.addEventListener('dragend',()=>{drag=-1;row.classList.remove('border-primary');});
+row.addEventListener('dragover',e=>e.preventDefault());
+row.addEventListener('drop',e=>{e.preventDefault();if(drag>=0&&drag!==i){const [q]=questions.splice(drag,1);questions.splice(i,0,q);render();}drag=-1;});
+const grip=node('i','bi bi-grip-vertical text-secondary');grip.style.cursor='grab';row.append(grip,node('strong','',String(i+1)+'.'));
+const body=node('div','flex-grow-1');body.append(node('strong','',p.texto),node('span','badge badge-soft-primary ms-2',labels[p.tipo]),node('div','small text-secondary mt-2',desc(p)));row.append(body);
+const actions=node('div','d-flex gap-1');actions.append(button('bi-pencil','Editar',()=>open(i)),button('bi-trash','Eliminar',()=>{if(confirm('¿Eliminar esta pregunta?')){questions.splice(i,1);render();}},'btn btn-sm btn-outline-danger'),button('bi-arrow-up','Subir',()=>{if(i>0){[questions[i-1],questions[i]]=[questions[i],questions[i-1]];render();}}),button('bi-arrow-down','Bajar',()=>{if(i<questions.length-1){[questions[i+1],questions[i]]=[questions[i],questions[i+1]];render();}}));row.append(actions);list.append(row);
+});}
+function option(value=''){const box=$('q-options');if(box.children.length>=20)return;const row=node('div','d-flex align-items-center gap-2 mb-2');const n=node('span','badge badge-soft-primary');const input=node('input','form-control');input.value=value;input.placeholder='Opción de respuesta';input.maxLength=500;row.append(n,input,button('bi-x','Quitar opción',()=>{row.remove();number();}));box.append(row);number();}
+function number(){[...$('q-options').children].forEach((r,i)=>r.firstChild.textContent=i+1);}
+function sync(){const t=$('q-type').value;const choice=['unica','multiple'].includes(t);$('q-options-box').hidden=!choice;$('q-hint').textContent=fixed[t]||'';}
+function open(i){editing=i;const p=questions[i]||{texto:'',tipo:'unica',obligatoria:true,opciones:['','']};$('modal-titulo').textContent=i<0?'Agregar pregunta':'Editar pregunta';$('q-text').value=p.texto;$('q-type').value=p.tipo;$('q-required').checked=p.obligatoria;$('q-options').replaceChildren();(p.opciones.length?p.opciones:['','']).forEach(option);$('modal-error').hidden=true;sync();modal.show();}
+$('agregar').onclick=()=>{if(questions.length<50)open(-1);else alert('Máximo 50 preguntas.');};$('q-add').onclick=()=>option();$('q-type').onchange=sync;
+$('q-save').onclick=()=>{const texto=$('q-text').value.trim(),tipo=$('q-type').value;const opciones=['unica','multiple'].includes(tipo)?[...new Set([...$('q-options').querySelectorAll('input')].map(e=>e.value.trim()).filter(Boolean))]:[];const error=!texto?'Ingresá el texto de la pregunta.':(['unica','multiple'].includes(tipo)&&(opciones.length<2||opciones.join('\n').length>4000))?'Ingresá al menos dos opciones distintas (máximo 4000 caracteres en total).':'';if(error){$('modal-error').textContent=error;$('modal-error').hidden=false;return;}const p={texto,tipo,opciones,obligatoria:$('q-required').checked};if(editing<0)questions.push(p);else questions[editing]=p;render();modal.hide();};
+const form=$('encuesta-form'),steps=[...form.querySelectorAll('[data-step]')],markers=[...document.querySelectorAll('[data-marker]')];
+function show(n){step=n;steps.forEach((e,i)=>e.hidden=i!==n);markers.forEach((e,i)=>{const circle=e.querySelector('.step-circle');circle.classList.toggle('active',i<=n);circle.textContent=i<n?'✓':i+1;e.classList.toggle('text-primary',i===n);});$('anterior').hidden=n===0;$('siguiente').hidden=n===2;$('guardar').hidden=n!==2;}
+function valid(n){if(n===0){for(const id of ['nombre','descripcion']){if(!$(id).value.trim()||!$(id).checkValidity()){show(0);$(id).focus();$(id).reportValidity();return false;}}}if(n===1&&!questions.length){show(1);alert('Agregá al menos una pregunta.');return false;}return true;}
+function summary(){$('resumen-nombre').textContent=$('nombre').value;$('resumen-descripcion').textContent=$('descripcion').value;$('cantidad').textContent='Preguntas ('+questions.length+')';const target=$('resumen-preguntas');target.replaceChildren();questions.forEach((p,i)=>{const row=node('div','d-flex gap-3 border-bottom py-3');row.append(node('span','badge rounded-pill badge-soft-primary align-self-start',String(i+1)));const body=node('div','');body.append(node('strong','',p.texto),node('div','small text-secondary mt-1',labels[p.tipo]+' · '+desc(p)));row.append(body);target.append(row);});}
+$('siguiente').onclick=()=>{if(valid(step)){if(step===1)summary();show(step+1);}};$('anterior').onclick=()=>show(step-1);
+form.noValidate=true;form.addEventListener('submit',e=>{if(step!==2){e.preventDefault();$('siguiente').click();return;}if(!valid(0)||!valid(1)){e.preventDefault();return;}const payload=$('payload');payload.replaceChildren();questions.forEach((p,i)=>{Object.entries({...p,obligatoria:p.obligatoria?'1':'0',opciones:p.opciones.join('\n')}).forEach(([k,v])=>{const input=node('input','');input.type='hidden';input.name='preguntas['+i+']['+k+']';input.value=v;payload.append(input);});});});
+render();show(0);
 })();
 </script>
 @endpush
