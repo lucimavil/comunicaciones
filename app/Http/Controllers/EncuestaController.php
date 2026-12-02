@@ -1,0 +1,82 @@
+<?php
+namespace App\Http\Controllers;
+use App\Models\Encuesta;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+
+class EncuestaController extends Controller {
+    public function index(Request $request) {
+        $base = Encuesta::where('user_id', $request->user()->id);
+        $total = (clone $base)->count();
+        $borradores = (clone $base)->where('estado', 'borrador')->count();
+        $encuestas = $base->withCount('preguntas')->latest()->paginate(15);
+        return view('encuestas.index', compact('encuestas', 'total', 'borradores'));
+    }
+    public function create() {
+        return view('encuestas.form', ['encuesta' => new Encuesta()]);
+    }
+    public function show(Encuesta $encuesta) {
+        $this->autorizar($encuesta);
+        return view('encuestas.show', compact('encuesta'));
+    }
+    public function edit(Encuesta $encuesta) {
+        $this->autorizar($encuesta);
+        abort_unless($encuesta->estado === 'borrador', 409);
+        return view('encuestas.form', compact('encuesta'));
+    }
+    public function store(Request $request) {
+        return $this->guardar($request, new Encuesta());
+    }
+    public function update(Request $request, Encuesta $encuesta) {
+        $this->autorizar($encuesta);
+        abort_unless($encuesta->estado === 'borrador', 409);
+        return $this->guardar($request, $encuesta);
+    }
+    public function destroy(Encuesta $encuesta) {
+        $this->autorizar($encuesta);
+        abort_unless($encuesta->estado === 'borrador', 409);
+        $encuesta->delete();
+        return redirect()->route('encuestas.index')->with('success', 'Encuesta eliminada.');
+    }
+    private function autorizar(Encuesta $encuesta): void {
+        abort_unless((string) $encuesta->user_id === (string) auth()->id(), 403);
+    }
+    private function guardar(Request $request, Encuesta $encuesta) {
+        $data = $request->validate([
+            'nombre' => 'required|string|max:255',
+            'descripcion' => 'nullable|string|max:5000',
+            'preguntas' => 'required|array|min:1|max:50',
+            'preguntas.*.texto' => 'required|string|max:500',
+            'preguntas.*.tipo' => 'required|in:unica,multiple,escala,si_no,texto',
+            'preguntas.*.obligatoria' => 'nullable|boolean',
+            'preguntas.*.opciones' => 'nullable|string|max:4000',
+        ]);
+        $preguntas = [];
+        foreach ($data['preguntas'] as $i => $p) {
+            $opciones = null;
+            if (in_array($p['tipo'], ['unica', 'multiple'])) {
+                $opciones = array_values(array_unique(array_filter(array_map('trim', preg_split('/\\R/', $p['opciones'] ?? '')), fn($v) => $v !== '')));
+                if (count($opciones) < 2 || count($opciones) > 20) {
+                    throw ValidationException::withMessages(["preguntas.$i.opciones" => 'Ingresá entre 2 y 20 opciones distintas.']);
+                }
+            } elseif ($p['tipo'] === 'escala') {
+                $opciones = ['1','2','3','4','5'];
+            } elseif ($p['tipo'] === 'si_no') {
+                $opciones = ['Sí','No'];
+            }
+            $preguntas[] = ['texto' => $p['texto'], 'tipo' => $p['tipo'], 'obligatoria' => $p['obligatoria'] ?? false, 'orden' => count($preguntas)+1, 'opciones' => $opciones];
+        }
+        DB::transaction(function () use ($encuesta, $data, $preguntas, $request) {
+            $encuesta->fill(['nombre' => $data['nombre'], 'descripcion' => $data['descripcion'] ?? null]);
+            if (!$encuesta->exists) {
+                $encuesta->estado = 'borrador';
+                $encuesta->user_id = $request->user()->id;
+            }
+            $encuesta->save();
+            $encuesta->preguntas()->delete();
+            $encuesta->preguntas()->createMany($preguntas);
+        });
+        return redirect()->route('encuestas.index')->with('success', 'Encuesta guardada.');
+    }
+}

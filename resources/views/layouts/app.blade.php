@@ -433,6 +433,10 @@
                 <i class="bi bi-calendar-event"></i>
                 <span>Interconsultas</span>
             </a>
+   <div class="nav-section-title">Encuestas</div>
+            <a href="{{ route('encuestas.index') }}" class="nav-link {{ request()->routeIs('encuestas.*') ? 'active' : '' }}">
+                <i class="bi bi-clipboard-check"></i><span>Encuestas</span>
+            </a>
    <div class="sidebar-footer">
     <div class="fw-semibold mb-1">Estado general</div>
 

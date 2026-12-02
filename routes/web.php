@@ -176,4 +176,9 @@ Route::get(
 
   
 
+Route::middleware('auth')->group(function () {
+    Route::resource('encuestas', \App\Http\Controllers\EncuestaController::class)
+        ->parameters(['encuestas' => 'encuesta']);
+});
+
 require __DIR__.'/auth.php';
