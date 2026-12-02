@@ -1,17 +1,37 @@
 @extends('layouts.app')
 @section('title', 'Configurar encuesta')
 @section('content')
-<h2 class="section-title">{{ $encuesta->exists ? 'Editar encuesta' : 'Nueva encuesta' }}</h2>
+<div class="panel-card mx-auto" style="max-width:1100px">
+<h2 class="h4">{{ $encuesta->exists ? 'Editar encuesta' : 'Nueva encuesta' }}</h2>
+<p class="text-secondary">Completá los datos y revisá todo antes de guardar</p>
+<hr>
+<div class="d-flex align-items-center gap-2 mb-4" aria-label="Pasos de la encuesta">
+@foreach(['Información','Preguntas','Confirmar'] as $i => $label)
+@if($i)<div class="flex-grow-1 border-top"></div>@endif
+<div class="d-flex align-items-center gap-2 wizard-marker" data-marker="{{ $i }}"><span class="step-circle">{{ $i+1 }}</span><span>{{ $label }}</span></div>
+@endforeach
+</div>
 @if($errors->any())<div class="alert alert-danger"><ul class="mb-0">@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>@endif
-<form method="POST" action="{{ $encuesta->exists ? route('encuestas.update', $encuesta) : route('encuestas.store') }}">
+<form id="encuesta-form" method="POST" action="{{ $encuesta->exists ? route('encuestas.update', $encuesta) : route('encuestas.store') }}">
 @csrf
 @if($encuesta->exists) @method('PUT') @endif
-<div class="panel-card mb-3"><h4>1. Información general</h4>
-<label class="form-label" for="nombre">Nombre</label><input id="nombre" name="nombre" class="form-control mb-3" maxlength="255" required value="{{ old('nombre', $encuesta->nombre) }}">
-<label class="form-label" for="descripcion">Descripción</label><textarea id="descripcion" name="descripcion" class="form-control" maxlength="5000" rows="3">{{ old('descripcion', $encuesta->descripcion) }}</textarea></div>
-<div class="panel-card mb-3"><h4>2. Preguntas</h4><div id="preguntas"></div><button type="button" id="agregar" class="btn btn-outline-primary mt-2"><i class="bi bi-plus-lg"></i> Agregar pregunta</button></div>
-<div class="panel-card"><h4>3. Guardar borrador</h4><p class="text-secondary">No se enviarán mensajes de WhatsApp en esta etapa.</p><a class="btn btn-light border" href="{{ route('encuestas.index') }}">Cancelar</a> <button class="btn btn-primary">Guardar encuesta</button></div>
+<div style="min-height:380px">
+<section data-step="0">
+<h5 class="mb-4">Información de la encuesta</h5>
+<label class="form-label fw-semibold" for="nombre">Título *</label><input id="nombre" name="nombre" class="form-control mb-3" maxlength="255" required placeholder="Ej.: Experiencia del paciente – Guardia" value="{{ old('nombre', $encuesta->nombre) }}">
+<label class="form-label fw-semibold" for="descripcion">Descripción *</label><textarea id="descripcion" name="descripcion" class="form-control mb-3" maxlength="5000" required rows="3" placeholder="Contá brevemente el objetivo de la encuesta">{{ old('descripcion', $encuesta->descripcion) }}</textarea>
+<label class="form-label fw-semibold" for="creador">Creado por</label><input id="creador" class="form-control" readonly value="{{ auth()->user()->name }}">
+</section>
+<section data-step="1" hidden><h5 class="mb-3">Preguntas de la encuesta</h5><div id="preguntas"></div><button type="button" id="agregar" class="btn btn-outline-primary mt-2"><i class="bi bi-plus-lg"></i> Agregar pregunta</button></section>
+<section data-step="2" hidden><h5>Confirmar encuesta</h5><p class="text-secondary">Revisá la información y las preguntas antes de guardar.</p><div class="border rounded p-3 mb-3"><h5 id="resumen-nombre"></h5><p id="resumen-descripcion" class="mb-0" style="white-space:pre-wrap"></p></div><div id="resumen-preguntas"></div><p class="text-secondary">Se guardará como borrador. No se enviarán mensajes de WhatsApp.</p></section>
+</div>
+<hr>
+<div class="d-flex justify-content-between">
+<div><a class="btn btn-outline-danger" id="cancelar" href="{{ route('encuestas.index') }}">Cancelar</a><button type="button" id="anterior" class="btn btn-outline-secondary" hidden>← Anterior</button></div>
+<div><button type="button" id="siguiente" class="btn btn-primary">Siguiente →</button><button type="submit" id="guardar" class="btn btn-primary" hidden>Guardar encuesta</button></div>
+</div>
 </form>
+</div>
 @php
 $iniciales = old('preguntas', $encuesta->exists ? $encuesta->preguntas->map(fn($p) => ['texto'=>$p->texto,'tipo'=>$p->tipo,'obligatoria'=>$p->obligatoria,'opciones'=>implode("\n", $p->opciones ?? [])])->all() : []);
 @endphp
@@ -38,6 +58,49 @@ function add(p = {}) {
     cont.append(el);
 }
 const initial = Object.values(@json($iniciales));
+const form = document.getElementById('encuesta-form');
+const steps = [...form.querySelectorAll('[data-step]')];
+const markers = [...document.querySelectorAll('[data-marker]')];
+const prev = document.getElementById('anterior'), nextButton = document.getElementById('siguiente'), save = document.getElementById('guardar'), cancel = document.getElementById('cancelar');
+let step = 0;
+function show(n) {
+    step = n;
+    steps.forEach((el,i) => el.hidden = i !== n);
+    markers.forEach((el,i) => {el.querySelector('.step-circle').classList.toggle('active',i <= n); el.classList.toggle('text-primary',i === n); if(i === n) el.setAttribute('aria-current','step'); else el.removeAttribute('aria-current');});
+    prev.hidden = n === 0; cancel.hidden = n !== 0; nextButton.hidden = n === 2; save.hidden = n !== 2;
+}
+function valid(n) {
+    for (const input of steps[n].querySelectorAll('input,textarea,select')) {
+        if (!input.checkValidity()) {show(n); input.reportValidity(); return false;}
+    }
+    if(n === 1) {
+        for(const el of cont.children) {
+            const tipo = el.querySelector('.tipo').value;
+            if(['unica','multiple'].includes(tipo)) {
+                const options = [...new Set(el.querySelector('textarea').value.split(/\r?\n/).map(v=>v.trim()).filter(Boolean))];
+                if(options.length < 2 || options.length > 20) {show(n); alert('Ingresá entre 2 y 20 opciones distintas por pregunta.'); el.querySelector('textarea').focus(); return false;}
+            }
+        }
+    }
+    return true;
+}
+function resumen() {
+    document.getElementById('resumen-nombre').textContent = document.getElementById('nombre').value;
+    document.getElementById('resumen-descripcion').textContent = document.getElementById('descripcion').value;
+    const target = document.getElementById('resumen-preguntas'); target.replaceChildren();
+    [...cont.children].forEach((el,i) => {
+        const box = document.createElement('div'); box.className = 'border rounded p-3 mb-2';
+        const title = document.createElement('strong'); title.textContent = (i+1)+'. '+el.querySelector('.texto').value+(el.querySelector('.obligatoria').checked?' *':''); box.append(title);
+        const tipo = el.querySelector('.tipo'); const detail = document.createElement('div'); detail.className='small text-secondary'; detail.textContent=tipo.selectedOptions[0].textContent; box.append(detail);
+        const opts = ['unica','multiple'].includes(tipo.value)?el.querySelector('textarea').value.split(/\r?\n/).map(v=>v.trim()).filter(Boolean):tipo.value==='escala'?['1','2','3','4','5']:tipo.value==='si_no'?['Sí','No']:[];
+        opts.forEach(v=>{const line=document.createElement('div'); line.textContent='• '+v; box.append(line);}); target.append(box);
+    });
+}
+nextButton.addEventListener('click',()=>{if(valid(step)){if(step===1) resumen();show(step+1);}});
+prev.addEventListener('click',()=>show(step-1));
+form.noValidate=true;
+form.addEventListener('submit',e=>{if(step!==2){e.preventDefault();nextButton.click();return;}if(!valid(0)||!valid(1))e.preventDefault();});
+show(0);
 initial.length ? initial.forEach(add) : add();
 document.getElementById('agregar').addEventListener('click', () => add());
 })();

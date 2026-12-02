@@ -45,7 +45,7 @@ class EncuestaController extends Controller {
     private function guardar(Request $request, Encuesta $encuesta) {
         $data = $request->validate([
             'nombre' => 'required|string|max:255',
-            'descripcion' => 'nullable|string|max:5000',
+            'descripcion' => 'required|string|max:5000',
             'preguntas' => 'required|array|min:1|max:50',
             'preguntas.*.texto' => 'required|string|max:500',
             'preguntas.*.tipo' => 'required|in:unica,multiple,escala,si_no,texto',
