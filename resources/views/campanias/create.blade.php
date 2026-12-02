@@ -351,12 +351,12 @@ La consulta debe traer campos con esos alias">
     class="form-control"
     x-model="mensaje"
     minlength="10"
-    maxlength="500"
+    maxlength="1000"
     :class="{'is-invalid':errores.mensaje}">
 </textarea>
 
 <div class="text-end small text-muted mt-1">
-    <span x-text="mensaje.length"></span>/500 caracteres
+    <span x-text="mensaje.length"></span>/1000 caracteres
 </div>
 
 <div class="mb-3">
@@ -900,7 +900,7 @@ function wizardCampania(campania = null) {
                     return;
                 }
                    const MIN_MENSAJE = 10;
-    const MAX_MENSAJE = 500;
+    const MAX_MENSAJE = 1000;
 
     // Validar vacío
     if (!this.mensaje || !this.mensaje.trim()) {
@@ -1056,12 +1056,12 @@ function wizardCampania(campania = null) {
                            
                         }
 
-                        if (data.cantidad>6000 ) {
+                        if (data.cantidad>20000 ) {
                             this.segmentacionProbada = false;
 
                             this.mostrarModal(
                                 'Segmentación inválida',
-                                'Supera el máximo de mensajes por campaña. Debe ser menor a 6000 pacientes',
+                                'Supera el máximo de mensajes por campaña. Debe ser menor a 20000 pacientes',
                                 'warning'
                             );
 

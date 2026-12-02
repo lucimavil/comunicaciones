@@ -463,7 +463,7 @@ public function probarSegmentacion(Request $request,MensajeriaService $mensajeri
             $advertencia = 'La segmentación no devolvió pacientes.';
         }
 
-        $maxPacientes = (int) config('app.campanias_max_pacientes', 5000);
+        $maxPacientes = (int) config('app.campanias_max_pacientes', 20000);
 
         if ($cantidad > $maxPacientes) {
             $advertencia = 'La segmentación supera el máximo permitido de pacientes.';
