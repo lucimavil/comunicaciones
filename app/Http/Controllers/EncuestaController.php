@@ -7,7 +7,7 @@ use Illuminate\Validation\ValidationException;
 
 class EncuestaController extends Controller {
     public function index(Request $request) {
-        $filters = $request->validate(['estado'=>'nullable|in:activa,inactiva','titulo'=>'nullable|string|max:255','desde'=>'nullable|date_format:Y-m-d','hasta'=>'nullable|date_format:Y-m-d|after_or_equal:desde']);
+        $filters = $request->validate(['sector_id'=>'nullable|exists:encuesta_sectores,id','estado'=>'nullable|in:activa,inactiva','titulo'=>'nullable|string|max:255','desde'=>'nullable|date_format:Y-m-d','hasta'=>'nullable|date_format:Y-m-d|after_or_equal:desde']);
         $base = Encuesta::where('user_id', $request->user()->id);
         if (!empty($filters['estado'])) {
             if ($filters['estado'] === 'activa') $base->where('estado','activa');
@@ -16,9 +16,11 @@ class EncuestaController extends Controller {
         if (!empty($filters['titulo'])) $base->whereRaw('LOWER(nombre) LIKE ?', ['%'.mb_strtolower($filters['titulo']).'%']);
         if (!empty($filters['desde'])) $base->whereDate('created_at','>=',$filters['desde']);
         if (!empty($filters['hasta'])) $base->whereDate('created_at','<=',$filters['hasta']);
+        if (!empty($filters['sector_id'])) $base->where('sector_id',$filters['sector_id']);
+        $sectores = \App\Models\EncuestaSector::orderBy('nombre')->get();
         $activas = (clone $base)->where('estado','activa')->count();
-        $encuestas = $base->withCount('preguntas')->latest()->paginate(15)->withQueryString();
-        return view('encuestas.index', compact('encuestas','activas','filters'));
+        $encuestas = $base->with('sector')->withCount('preguntas')->latest()->paginate(15)->withQueryString();
+        return view('encuestas.index', compact('encuestas','activas','filters','sectores'));
     }
     public function resultados(Request $request, Encuesta $encuesta) {
         $this->autorizar($encuesta);
@@ -28,7 +30,7 @@ class EncuestaController extends Controller {
         return view('encuestas.resultados', compact('encuesta','desde','hasta'));
     }
     public function create() {
-        return view('encuestas.form', ['encuesta' => new Encuesta()]);
+        return view('encuestas.form', ['encuesta' => new Encuesta(), 'sectores' => \App\Models\EncuestaSector::orderBy('nombre')->get()]);
     }
     public function show(Encuesta $encuesta) {
         $this->autorizar($encuesta);
@@ -37,7 +39,7 @@ class EncuestaController extends Controller {
     public function edit(Encuesta $encuesta) {
         $this->autorizar($encuesta);
         abort_unless($encuesta->estado === 'borrador', 409);
-        return view('encuestas.form', compact('encuesta'));
+        return view('encuestas.form', ['encuesta'=>$encuesta,'sectores'=>\App\Models\EncuestaSector::orderBy('nombre')->get()]);
     }
     public function store(Request $request) {
         return $this->guardar($request, new Encuesta());
@@ -59,6 +61,7 @@ class EncuestaController extends Controller {
     private function guardar(Request $request, Encuesta $encuesta) {
         $data = $request->validate([
             'nombre' => 'required|string|max:255',
+            'sector_id' => 'required|exists:encuesta_sectores,id',
             'descripcion' => 'required|string|max:5000',
             'preguntas' => 'required|array|min:1|max:50',
             'preguntas.*.texto' => 'required|string|max:500',
@@ -82,7 +85,7 @@ class EncuestaController extends Controller {
             $preguntas[] = ['texto' => $p['texto'], 'tipo' => $p['tipo'], 'obligatoria' => $p['obligatoria'] ?? false, 'orden' => count($preguntas)+1, 'opciones' => $opciones];
         }
         DB::transaction(function () use ($encuesta, $data, $preguntas, $request) {
-            $encuesta->fill(['nombre' => $data['nombre'], 'descripcion' => $data['descripcion'] ?? null]);
+            $encuesta->fill(['sector_id' => $data['sector_id'], 'nombre' => $data['nombre'], 'descripcion' => $data['descripcion'] ?? null]);
             if (!$encuesta->exists) {
                 $encuesta->estado = 'borrador';
                 $encuesta->user_id = $request->user()->id;
