@@ -178,6 +178,7 @@ Route::get(
 
 Route::middleware('auth')->group(function () {
     Route::get('/encuestas/{encuesta}/resultados', [\App\Http\Controllers\EncuestaController::class, 'resultados'])->name('encuestas.resultados');
+    Route::patch('/encuestas/{encuesta}/estado', [\App\Http\Controllers\EncuestaController::class, 'estado'])->name('encuestas.estado');
     Route::resource('encuestas', \App\Http\Controllers\EncuestaController::class)
         ->parameters(['encuestas' => 'encuesta']);
 });

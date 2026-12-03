@@ -55,13 +55,24 @@ class EncuestaController extends Controller {
         $encuesta->delete();
         return redirect()->route('encuestas.index')->with('success', 'Encuesta eliminada.');
     }
+    public function estado(Request $request, Encuesta $encuesta) {
+        $this->autorizar($encuesta);
+        $data = $request->validate(['estado'=>'required|in:activa,inactiva']);
+        if ($data['estado'] === 'activa' && (!$encuesta->sector?->habilitado || !$encuesta->preguntas()->exists())) {
+            return back()->withErrors(['estado'=>'Asigná un sector habilitado y al menos una pregunta antes de activar.']);
+        }
+        $encuesta->estado = $data['estado'] === 'activa' ? 'activa' : 'borrador';
+        $encuesta->save();
+        return back()->with('success','Estado actualizado. No se realizan envíos automáticos.');
+    }
     private function autorizar(Encuesta $encuesta): void {
         abort_unless((string) $encuesta->user_id === (string) auth()->id(), 403);
     }
     private function guardar(Request $request, Encuesta $encuesta) {
         $data = $request->validate([
             'nombre' => 'required|string|max:255',
-            'sector_id' => 'required|exists:encuesta_sectores,id',
+            'sector_id' => ['required', \Illuminate\Validation\Rule::exists('encuesta_sectores','id')->where('habilitado',true)],
+            'estado_visual' => 'nullable|in:activa,inactiva',
             'descripcion' => 'required|string|max:5000',
             'preguntas' => 'required|array|min:1|max:50',
             'preguntas.*.texto' => 'required|string|max:500',
@@ -90,6 +101,7 @@ class EncuestaController extends Controller {
                 $encuesta->estado = 'borrador';
                 $encuesta->user_id = $request->user()->id;
             }
+            $encuesta->estado = ($data['estado_visual'] ?? 'inactiva') === 'activa' ? 'activa' : 'borrador';
             $encuesta->save();
             $encuesta->preguntas()->delete();
             $encuesta->preguntas()->createMany($preguntas);
