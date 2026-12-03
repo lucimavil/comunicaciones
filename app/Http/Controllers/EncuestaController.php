@@ -7,11 +7,25 @@ use Illuminate\Validation\ValidationException;
 
 class EncuestaController extends Controller {
     public function index(Request $request) {
+        $filters = $request->validate(['estado'=>'nullable|in:activa,inactiva','titulo'=>'nullable|string|max:255','desde'=>'nullable|date_format:Y-m-d','hasta'=>'nullable|date_format:Y-m-d|after_or_equal:desde']);
         $base = Encuesta::where('user_id', $request->user()->id);
-        $total = (clone $base)->count();
-        $borradores = (clone $base)->where('estado', 'borrador')->count();
-        $encuestas = $base->withCount('preguntas')->latest()->paginate(15);
-        return view('encuestas.index', compact('encuestas', 'total', 'borradores'));
+        if (!empty($filters['estado'])) {
+            if ($filters['estado'] === 'activa') $base->where('estado','activa');
+            else $base->whereIn('estado',['borrador','inactiva']);
+        }
+        if (!empty($filters['titulo'])) $base->whereRaw('LOWER(nombre) LIKE ?', ['%'.mb_strtolower($filters['titulo']).'%']);
+        if (!empty($filters['desde'])) $base->whereDate('created_at','>=',$filters['desde']);
+        if (!empty($filters['hasta'])) $base->whereDate('created_at','<=',$filters['hasta']);
+        $activas = (clone $base)->where('estado','activa')->count();
+        $encuestas = $base->withCount('preguntas')->latest()->paginate(15)->withQueryString();
+        return view('encuestas.index', compact('encuestas','activas','filters'));
+    }
+    public function resultados(Request $request, Encuesta $encuesta) {
+        $this->autorizar($encuesta);
+        $periodo = $request->validate(['desde'=>'nullable|date_format:Y-m-d','hasta'=>'nullable|date_format:Y-m-d|after_or_equal:desde']);
+        $desde = $periodo['desde'] ?? now()->subDays(29)->toDateString();
+        $hasta = $periodo['hasta'] ?? now()->toDateString();
+        return view('encuestas.resultados', compact('encuesta','desde','hasta'));
     }
     public function create() {
         return view('encuestas.form', ['encuesta' => new Encuesta()]);

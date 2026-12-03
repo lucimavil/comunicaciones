@@ -1,27 +1,17 @@
 @extends('layouts.app')
-@section('title', 'Encuestas')
+@section('title','Encuestas')
 @section('content')
-<div class="hero-card-comunicaciones mb-4">
-    <h1>Encuestas</h1><p>Diseñá cuestionarios y gestioná la experiencia de los pacientes.</p>
-</div>
-@if(session('success')) <div class="alert alert-success">{{ session('success') }}</div> @endif
-<div class="row g-3 mb-4">
-    <div class="col-md-6"><div class="stat-card"><div class="stat-label">Mis encuestas</div><div class="stat-value">{{ $total }}</div></div></div>
-    <div class="col-md-6"><div class="stat-card"><div class="stat-label">Borradores</div><div class="stat-value">{{ $borradores }}</div></div></div>
-</div>
-<div class="panel-card">
-    <div class="d-flex justify-content-between align-items-center mb-3"><h3 class="section-title mb-0">Mis encuestas</h3><a class="btn btn-primary" href="{{ route('encuestas.create') }}"><i class="bi bi-plus-lg"></i> Nueva encuesta</a></div>
-    <div class="table-responsive"><table class="table align-middle"><thead><tr><th>Encuesta</th><th>Preguntas</th><th>Estado</th><th>Creación</th><th>Acciones</th></tr></thead><tbody>
-    @forelse($encuestas as $encuesta)
-    <tr><td><strong>{{ $encuesta->nombre }}</strong><div class="small text-secondary">{{ Str::limit($encuesta->descripcion ?? '', 100) }}</div></td><td>{{ $encuesta->preguntas_count }}</td><td><span class="badge badge-soft-primary">{{ ucfirst($encuesta->estado) }}</span></td><td>{{ $encuesta->created_at->format('d/m/Y') }}</td><td>
-    <a class="btn btn-sm btn-light border" href="{{ route('encuestas.show', $encuesta) }}" title="Ver"><i class="bi bi-eye"></i></a>
-    @if($encuesta->estado === 'borrador')
-    <a class="btn btn-sm btn-light border" href="{{ route('encuestas.edit', $encuesta) }}" title="Editar"><i class="bi bi-pencil"></i></a>
-    <form class="d-inline" method="POST" action="{{ route('encuestas.destroy', $encuesta) }}" onsubmit="return confirm('¿Eliminar esta encuesta?')">@csrf @method('DELETE')<button class="btn btn-sm btn-light border text-danger" title="Eliminar"><i class="bi bi-trash"></i></button></form>
-    @endif
-    </td></tr>
-    @empty <tr><td colspan="5" class="text-center text-secondary py-4">Todavía no hay encuestas. Creá la primera.</td></tr> @endforelse
-    </tbody></table></div>
-    {{ $encuestas->links('pagination::bootstrap-5') }}
-</div>
+@include('encuestas.estilos')
+<div class="eq-wrap">
+<div class="eq-hero mb-3"><span class="badge bg-white text-primary mb-2">Encuestas</span><h3>Bienvenido al módulo de Encuestas</h3><p class="mb-0">Creá encuestas y seguí los resultados desde un único tablero.</p></div>
+@if(session('success'))<div class="alert alert-success">{{ session('success') }}</div>@endif
+@if($errors->any())<div class="alert alert-danger">{{ $errors->first() }}</div>@endif
+<div class="d-flex justify-content-between align-items-center mb-3"><h5 class="mb-0">Tablero de control</h5><div><button type="button" class="btn btn-light border" onclick="document.getElementById('eq-filtros').hidden=!document.getElementById('eq-filtros').hidden"><i class="bi bi-sliders"></i> Filtrar</button> <a class="btn btn-primary" href="{{ route('encuestas.create') }}">+ Nueva encuesta</a></div></div>
+<form id="eq-filtros" class="eq-card mb-3" method="GET" action="{{ route('encuestas.index') }}" @if(!array_filter($filters) && !$errors->any()) hidden @endif><div class="row g-2 align-items-end"><div class="col-md-2"><label class="form-label">Estado</label><select class="form-select" name="estado"><option value="">Todos</option><option value="activa" @selected(request('estado')==='activa')>Activa</option><option value="inactiva" @selected(request('estado')==='inactiva')>Inactiva</option></select></div><div class="col-md-4"><label class="form-label">Buscar por título</label><input class="form-control" name="titulo" value="{{ request('titulo') }}" placeholder="Ej.: Experiencia del paciente"></div><div class="col-md-2"><label class="form-label">Desde</label><input type="date" class="form-control" name="desde" value="{{ request('desde') }}"></div><div class="col-md-2"><label class="form-label">Hasta</label><input type="date" class="form-control" name="hasta" value="{{ request('hasta') }}"></div><div class="col-md-2"><button class="btn btn-primary w-100">Aplicar filtros</button><a class="small" href="{{ route('encuestas.index') }}">Limpiar</a></div></div></form>
+<div class="row g-3 mb-3">@foreach(['Encuestas activas'=>$activas,'Generadas · últimos 30 días'=>0,'Finalizadas'=>0,'Tasa de completitud'=>'—'] as $label=>$value)<div class="col-6 col-lg-3"><div class="eq-card eq-kpi"><small>{{ $label }}</small><strong>{{ $value }}</strong>@if($loop->last)<small>Finalizadas / generadas</small>@endif</div></div>@endforeach</div>
+@php $estados=['Generada'=>'#39a5dc','Iniciada'=>'#7055c8','Rechazada'=>'#ef9759','Finalizada'=>'#209d75','Cancelada'=>'#df4658']; @endphp
+<div class="row g-3 mb-3"><div class="col-lg-8"><div class="eq-card h-100"><div class="d-flex justify-content-between"><h6>Distribución de respuestas por estado</h6><small class="text-secondary">Últimos 30 días</small></div><div class="d-flex flex-wrap align-items-center justify-content-center gap-5 py-4"><div class="eq-donut"><strong class="fs-4">0</strong><small>respuestas</small></div><div class="row g-2" style="max-width:250px">@foreach($estados as $label=>$color)<div class="col-6 small"><span class="eq-dot" style="background:{{ $color }}"></span>{{ $label }}</div>@endforeach</div></div><p class="text-center small text-secondary mb-0">Sin registros de respuestas. Integración de mensajería pendiente.</p></div></div><div class="col-lg-4"><div class="eq-card h-100"><h6>Resumen rápido</h6>@foreach($estados as $label=>$color)<div class="d-flex justify-content-between border-bottom py-2"><span><span class="eq-dot" style="background:{{ $color }}"></span>{{ $label }}</span><strong>0</strong></div>@endforeach</div></div></div>
+<div class="eq-card"><div class="d-flex justify-content-between align-items-center mb-3"><h6>Encuestas</h6><a class="btn btn-light border" href="{{ route('encuestas.index') }}">Ver todas</a></div><div class="table-responsive"><table class="table"><thead><tr><th>ID</th><th>Encuesta</th><th>Preguntas</th><th>Fecha creación</th><th>Estado</th><th>Creado por</th><th>Acciones</th></tr></thead><tbody>
+@forelse($encuestas as $encuesta)<tr><td>{{ $encuesta->id }}</td><td><strong>{{ $encuesta->nombre }}</strong><div class="small text-secondary">{{ Str::limit($encuesta->descripcion ?? '',100) }}</div></td><td>{{ $encuesta->preguntas_count }}</td><td>{{ $encuesta->created_at->format('d/m/Y H:i') }}</td><td><span class="badge rounded-pill {{ $encuesta->estado==='activa'?'bg-success':'bg-secondary' }}">{{ $encuesta->estado==='activa'?'Activa':'Inactiva' }}</span></td><td>{{ auth()->user()->name }}</td><td><div class="d-flex flex-wrap align-items-center gap-2"><a class="btn btn-sm btn-light border" title="Detalle" href="{{ route('encuestas.show',$encuesta) }}"><i class="bi bi-eye"></i></a>@if($encuesta->estado==='borrador')<a class="btn btn-sm btn-light border" title="Editar" href="{{ route('encuestas.edit',$encuesta) }}"><i class="bi bi-pencil"></i></a><form method="POST" action="{{ route('encuestas.destroy',$encuesta) }}" onsubmit="return confirm('¿Eliminar esta encuesta?')">@csrf @method('DELETE')<button class="btn btn-sm btn-outline-danger" title="Eliminar"><i class="bi bi-trash"></i></button></form>@endif<div class="form-check form-switch mb-0" title="Activación pendiente de integración"><input class="form-check-input" type="checkbox" disabled @checked($encuesta->estado==='activa')><small class="text-secondary">Activar</small></div><a class="btn btn-sm btn-outline-primary" href="{{ route('encuestas.resultados',$encuesta) }}">Ver resultados</a></div></td></tr>
+@empty<tr><td colspan="7" class="text-center text-secondary py-4">No se encontraron encuestas.</td></tr>@endforelse</tbody></table></div>{{ $encuestas->links('pagination::bootstrap-5') }}</div></div>
 @endsection
