@@ -1,13 +1,15 @@
 <?php
 namespace App\Http\Controllers;
 use App\Models\Encuesta;
+use App\Services\EncuestaEstadisticasService;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 class EncuestaController extends Controller {
-    public function index(Request $request) {
-        $filters = $request->validate(['sector_id'=>'nullable|exists:encuesta_sectores,id','estado'=>'nullable|in:activa,inactiva','titulo'=>'nullable|string|max:255','desde'=>'nullable|date_format:Y-m-d','hasta'=>'nullable|date_format:Y-m-d|after_or_equal:desde']);
+    public function index(Request $request, EncuestaEstadisticasService $estadisticas) {
+        $filters = $request->validate(['sector_id'=>'nullable|exists:encuesta_sectores,id','estado'=>'nullable|in:activa,inactiva','titulo'=>'nullable|string|max:255','desde'=>'nullable|date_format:Y-m-d','hasta'=>['nullable','date_format:Y-m-d', ...($request->filled('desde') ? ['after_or_equal:desde'] : [])], 'stats_desde'=>'nullable|date_format:Y-m-d', 'stats_hasta'=>['nullable','date_format:Y-m-d', ...($request->filled('stats_desde') ? ['after_or_equal:stats_desde'] : [])]]);
         $base = Encuesta::where('user_id', $request->user()->id);
         if (!empty($filters['estado'])) {
             if ($filters['estado'] === 'activa') $base->where('estado','activa');
@@ -20,14 +22,56 @@ class EncuestaController extends Controller {
         $sectores = \App\Models\EncuestaSector::orderBy('nombre')->get();
         $activas = (clone $base)->where('estado','activa')->count();
         $encuestas = $base->with('sector')->withCount('preguntas')->latest()->paginate(15)->withQueryString();
-        return view('encuestas.index', compact('encuestas','activas','filters','sectores'));
+        $statsDesde = $filters['stats_desde'] ?? null;
+        $statsHasta = $filters['stats_hasta'] ?? null;
+        $resumen = $estadisticas->resumen($statsDesde, $statsHasta);
+        $resumenTipos = $estadisticas->resumenTipo(null, $statsDesde, $statsHasta);
+        // No deducir el identificador externo a partir del ID o del nombre local.
+        $vinculadas = Encuesta::where('user_id', $request->user()->id)
+            ->whereNotNull('id_externo')->get(['id', 'id_externo'])->keyBy('id_externo');
+        return response()->view('encuestas.index', compact('encuestas','activas','filters','sectores','statsDesde','statsHasta','resumen','resumenTipos','vinculadas'))
+            ->header('Cache-Control', 'private, no-store');
     }
-    public function resultados(Request $request, Encuesta $encuesta) {
+    public function resultados(Request $request, Encuesta $encuesta, EncuestaEstadisticasService $estadisticas) {
         $this->autorizar($encuesta);
-        $periodo = $request->validate(['desde'=>'nullable|date_format:Y-m-d','hasta'=>'nullable|date_format:Y-m-d|after_or_equal:desde']);
-        $desde = $periodo['desde'] ?? now()->subDays(29)->toDateString();
-        $hasta = $periodo['hasta'] ?? now()->toDateString();
-        return view('encuestas.resultados', compact('encuesta','desde','hasta'));
+        $periodo = $request->validate([
+            'desde' => 'nullable|date_format:Y-m-d',
+            'hasta' => ['nullable', 'date_format:Y-m-d', ...($request->filled('desde') ? ['after_or_equal:desde'] : [])],
+            'vista' => 'nullable|in:resultados,seguimiento',
+            'pagina' => 'nullable|integer|min:1|max:1000000',
+        ]);
+        $desde = $periodo['desde'] ?? null;
+        $hasta = $periodo['hasta'] ?? null;
+        $vista = $periodo['vista'] ?? 'resultados';
+        $vinculada = $encuesta->id_externo > 0;
+        $resumen = null;
+        $sinDatos = false;
+        $detalle = null;
+
+        if ($vinculada) {
+            if ($vista === 'seguimiento') {
+                $registros = $estadisticas->detallePersonas($encuesta->id_externo, $desde, $hasta);
+                if ($registros !== null) {
+                    $pagina = (int) ($periodo['pagina'] ?? 1);
+                    $porPagina = 25;
+                    $detalle = new LengthAwarePaginator(
+                        array_slice($registros, ($pagina - 1) * $porPagina, $porPagina),
+                        count($registros),
+                        $porPagina,
+                        $pagina,
+                        ['path' => $request->url(), 'pageName' => 'pagina']
+                    );
+                    $detalle->appends(array_filter(['desde'=>$desde,'hasta'=>$hasta,'vista'=>$vista]));
+                }
+            } else {
+                $tipos = $estadisticas->resumenTipo($encuesta->id_externo, $desde, $hasta);
+                $sinDatos = $tipos === [];
+                $resumen = $tipos[0] ?? null;
+            }
+        }
+
+        return response()->view('encuestas.resultados', compact('encuesta','desde','hasta','vista','vinculada','resumen','sinDatos','detalle'))
+            ->header('Cache-Control', 'private, no-store');
     }
     public function create() {
         return view('encuestas.form', ['encuesta' => new Encuesta(), 'sectores' => \App\Models\EncuestaSector::orderBy('nombre')->get()]);
