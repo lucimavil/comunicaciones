@@ -34,6 +34,10 @@ return [
             'channel' => env('SLACK_BOT_USER_DEFAULT_CHANNEL'),
         ],
     ],
+    'encuestas' => [
+        'url' => env('MENSAJERIA_API_URL', 'https://hrc-mensajeria.sanluis.gob.ar:8081'),
+        'ca_bundle' => env('MENSAJERIA_CA_BUNDLE'),
+    ],
     'hospital_api' => [
     'url' => env('HOSPITAL_API_URL'),
     'token' => env('HOSPITAL_API_TOKEN'),

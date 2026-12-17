@@ -81,17 +81,19 @@
     </a>
 
 </div>
-        <!-- OTROS MODULOS -->
-        @foreach(['Encuestas'] as $modulo)
+        <!-- Encuestas -->
         <div class="col-md-4">
-            <div class="card bg-light border-0 h-100">
-                <div class="card-body">
-                    <h5 class="text-muted">{{ $modulo }}</h5>
-                    <span class="badge bg-secondary">En desarrollo</span>
+            <a href="{{ route('encuestas.index') }}" class="text-decoration-none">
+                <div class="card shadow-sm border-0 h-100">
+                    <div class="card-body">
+                        <h5 class="fw-bold text-primary">Encuestas</h5>
+                        <p class="text-muted">
+                            Gestión de encuestas, seguimiento de respuestas y análisis de resultados.
+                        </p>
+                    </div>
                 </div>
-            </div>
+            </a>
         </div>
-        @endforeach
 
     </div>
 
